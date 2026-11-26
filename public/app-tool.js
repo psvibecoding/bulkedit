@@ -41,6 +41,7 @@ let S = {
   filter:'all', searchQ:'', tagFilter:'', collFilter:'',
   selectedVids: new Set(),
   expandedMfRows: new Set(),
+  expandedTags: new Set(),
   bulkType: null,
   bulkQtyLevels: null,
   schedules:[],
@@ -485,6 +486,19 @@ function rowChanged(pid,vid){
   if(c.inventory?.[vid]&&Object.keys(c.inventory[vid]).length)return true;
   return false;
 }
+const TAG_FOLD_AT=2;
+function tagsInner(pid,tags){
+  tags=tags||[];
+  const open=S.expandedTags.has(pid)||tags.length<=TAG_FOLD_AT;
+  const shown=open?tags:tags.slice(0,TAG_FOLD_AT);
+  let h=shown.map(t=>`<span class="tag">${esc(t)}<span class="tag-rm" data-pid="${esc(pid)}" data-tag="${esc(t)}">×</span></span>`).join('');
+  if(tags.length>TAG_FOLD_AT) h+=`<button type="button" class="tag-more" data-pid="${esc(pid)}">${open?'▴ less':`+${tags.length-TAG_FOLD_AT} more`}</button>`;
+  return h+`<span class="tag-add" data-pid="${esc(pid)}">+</span>`;
+}
+function toggleTagsExpand(pid){
+  if(S.expandedTags.has(pid)) S.expandedTags.delete(pid); else S.expandedTags.add(pid);
+  const p=getProd(pid); if(p) rerenderTags(pid,p.tags||[]);
+}
 function rowHTML(p,v){
   const dirty=rowChanged(p.id,v.id), sel=S.selectedVids.has(v.id);
   const schedList=getSchedBadges(p.id,v.id);
@@ -498,7 +512,7 @@ function rowHTML(p,v){
     :`<div class="prod-thumb-ph">□</div>`;
   const stCls={ACTIVE:'ACTIVE',DRAFT:'DRAFT',ARCHIVED:'ARCHIVED'}[p.status]||'DRAFT';
   const stLbl={ACTIVE:'● Active',DRAFT:'○ Draft',ARCHIVED:'⊘ Archived'}[p.status]||p.status;
-  const tagsHTML=(p.tags||[]).map(t=>`<span class="tag">${esc(t)}<span class="tag-rm" data-pid="${esc(p.id)}" data-tag="${esc(t)}">×</span></span>`).join('')+`<span class="tag-add" data-pid="${esc(p.id)}">+</span>`;
+  const tagsHTML=tagsInner(p.id,p.tags);
   const mfHTML=buildMfHTML(p,v);
   const shopUrl=shopifyAdminUrl(p.id);
   const mainScheds=schedList.filter(b=>!b.isRevert);
@@ -524,14 +538,15 @@ function rowHTML(p,v){
   const skuBadge=mainScheds.filter(b=>b.vf.sku!==undefined).map(b=>`<div class="sched-val-badge" data-stip="${esc(tip(b,'Change SKU'))}">→ ${esc(b.vf.sku||'(empty)')}</div>`).join('');
   const barcodeBadge=mainScheds.filter(b=>b.vf.barcode!==undefined).map(b=>`<div class="sched-val-badge" data-stip="${esc(tip(b,'Change barcode'))}">→ ${esc(b.vf.barcode||'(empty)')}</div>`).join('');
   const seoMissing=!p.seo?.title&&!p.seo?.description;
-  const seoIndicator=seoMissing?`<span class="seo-missing" title="No SEO title/description set">SEO</span>`:'';
+  const isFirstVar=(p.variants?.nodes?.[0]?.id===v.id);
+  const seoIndicator=(seoMissing&&isFirstVar)?`<span class="seo-missing" title="No SEO title/description set">SEO</span>`:'';
   const bodyStripped=(p.bodyHtml||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
   const descInp=`<input class="ce desc-inp" data-pid="${esc(p.id)}" data-field="bodyHtml" placeholder="Description…" value="${esc(bodyStripped)}">`;
   const collsHTML=(p.collections||[]).map(c=>`<span class="coll-tag" data-coll-id="${esc(c.id)}" title="Filter by ${esc(c.title)}">${esc(c.title)}</span>`).join('')||`<span class="mf-empty">—</span>`;
   return `<tr class="${cls}" data-pid="${esc(p.id)}" data-vid="${esc(v.id)}">
 <td><input type="checkbox" class="row-chk" data-vid="${esc(v.id)}" ${sel?'checked':''}></td>
 <td>${imgCell}</td>
-<td><div class="title-cell"><div class="title-row"><input class="ce${dirty?' dirty':''}" data-pid="${esc(p.id)}" data-field="title" value="${esc(p.title)}"><a class="shopify-link" href="${esc(shopUrl)}" target="_blank" rel="noopener" title="Open in Shopify">↗</a>${seoIndicator}</div>${descInp}${descBadge||seoBadge?`<div class="badge-stack">${descBadge}${seoBadge}</div>`:''}<span class="mod-chip">modified</span></div></td>
+<td><div class="title-cell"><div class="title-row"><input class="ce${dirty?' dirty':''}" data-pid="${esc(p.id)}" data-field="title" title="${esc(p.title)}" value="${esc(p.title)}"><a class="shopify-link" href="${esc(shopUrl)}" target="_blank" rel="noopener" title="Open in Shopify">↗</a>${seoIndicator}</div>${descInp}${descBadge||seoBadge?`<div class="badge-stack">${descBadge}${seoBadge}</div>`:''}<span class="mod-chip">modified</span></div></td>
 <td><div><span class="status-pill ${stCls}" data-pid="${esc(p.id)}">${stLbl}</span>${statusBadge}</div></td>
 <td><div><input class="ce" data-pid="${esc(p.id)}" data-field="vendor" value="${esc(p.vendor||'')}"></div>${vendorBadge}</td>
 <td><div class="tags-wrap" id="tw-${esc(p.id)}">${tagsHTML}</div>${tagsBadge?`<div class="badge-stack">${tagsBadge}</div>`:''}</td>
@@ -615,7 +630,7 @@ function buildMfHTML(p, v){
     const rows =
       productDefs.map(def  => defRow(def, p.id, p.metafields.nodes.find(m=>m.namespace===def.namespace&&m.key===def.key)?.value??'')).concat(
       variantDefs.map(def  => defRow(def, v.id, v.metafields.nodes.find(m=>m.namespace===def.namespace&&m.key===def.key)?.value??'')));
-    return rows.length ? wrapMfRows(rows, v.id) : `<span class="mf-empty">No definitions</span>`;
+    return rows.length ? wrapMfRows(rows, v.id) : `<span class="mf-empty" title="No metafield definitions in this store">—</span>`;
   }
   // Fallback raw mode: show all existing metafields (product + variant) with ns.key labels
   const prodRows = p.metafields.nodes.map(m =>
@@ -681,6 +696,7 @@ function bindTable(){
     if(el.closest('.inv-multi-btn')){ openInventoryModal(el.closest('.inv-multi-btn').dataset.vid); return; }
     if(el.classList.contains('tag-rm')){ removeTag(el.dataset.pid,el.dataset.tag); return; }
     if(el.classList.contains('tag-add')){ addTagPrompt(el.dataset.pid); return; }
+    if(el.classList.contains('tag-more')){ toggleTagsExpand(el.dataset.pid); return; }
     if(el.classList.contains('mf-add')){ addMfRaw(el.dataset.vid); return; }
     if(el.classList.contains('mf-del')){ removeMfRaw(el.dataset.vid,+el.dataset.idx); return; }
     if(el.classList.contains('mf-toggle')){ toggleMfExpand(el.dataset.vid); return; }
@@ -828,8 +844,9 @@ function addTagPrompt(pid){
   inp.addEventListener('blur',commit);
 }
 function rerenderTags(pid,tags){
-  const cell=$(`tw-${pid}`); if(!cell)return;
-  cell.innerHTML=tags.map(t=>`<span class="tag">${esc(t)}<span class="tag-rm" data-pid="${esc(pid)}" data-tag="${esc(t)}">×</span></span>`).join('')+`<span class="tag-add" data-pid="${esc(pid)}">+</span>`;
+  const cells=document.querySelectorAll(`[id="tw-${pid}"]`); if(!cells.length)return;
+  const html=tagsInner(pid,tags);
+  cells.forEach(c=>{ c.innerHTML=html; });
 }
 function addMfRaw(vid){
   const{p,v}=getVar(vid); if(!p||!v)return;

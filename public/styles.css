@@ -159,7 +159,7 @@ table{width:100%;border-collapse:collapse;min-width:1260px;table-layout:fixed}
 /* Fixed column widths */
 thead th:nth-child(1){width:40px}
 thead th:nth-child(2){width:50px}
-thead th:nth-child(3){width:270px}
+thead th:nth-child(3){width:300px}
 thead th:nth-child(4){width:108px}
 thead th:nth-child(5){width:110px}
 thead th:nth-child(6){min-width:160px}
@@ -396,6 +396,10 @@ input[type="checkbox"]{width:14px;height:14px;accent-color:var(--green);cursor:p
 /* SEO inline inputs */
 .seo-missing{display:inline-flex;align-items:center;font-size:8px;font-family:var(--mono);font-weight:700;letter-spacing:.06em;padding:1px 5px;border-radius:3px;background:#fef3c7;color:#d97706;border:1px solid #fde68a;margin-left:4px;cursor:default}
 .desc-inp{font-size:10px!important;color:var(--t3)!important;padding:2px 4px!important;margin-top:2px;width:100%}
+.desc-inp:placeholder-shown:not(:focus)::placeholder{color:transparent}
+tr:hover .desc-inp:placeholder-shown::placeholder{color:var(--t4)}
+.tag-more{border:none;background:transparent;font-size:10px;color:var(--t3);cursor:pointer;padding:2px 4px;font-family:var(--mono)}
+.tag-more:hover{color:var(--green)}
 .desc-inp:focus{color:var(--tx)!important}
 
 /* Metafield types */
@@ -444,7 +448,7 @@ input[type="checkbox"]{width:14px;height:14px;accent-color:var(--green);cursor:p
 .stip-row:last-child{border-bottom:none}
 .stip-key{color:#888;font-size:9px;text-transform:uppercase;letter-spacing:.1em;min-width:68px;flex-shrink:0}
 .stip-val{color:#f0f0f0;font-weight:500;font-size:11px}
-@media(max-width:700px){.topbar{height:auto;padding:10px 16px;flex-wrap:wrap}.topbar-l,.topbar-r{width:100%}.search-box{max-width:100%}}
+@media(max-width:700px){.topbar{height:auto;padding:10px 16px;flex-wrap:wrap}.topbar-l,.topbar-r{width:100%}.topbar-r{flex-wrap:wrap}.topbar-r button{white-space:nowrap}.topbar-r .btn-save{margin-left:auto}.search-box{max-width:100%}}
 .inv-multi-btn{font-family:var(--mono);font-size:12px;text-align:right;width:100%;background:transparent;border:1px dashed var(--b2);border-radius:var(--r4);padding:3px 6px;cursor:pointer;color:var(--tx);display:flex;align-items:center;justify-content:flex-end;gap:4px}
 .inv-multi-btn:hover{background:var(--s2);border-color:var(--b3)}
 .inv-multi-ico{font-size:10px;opacity:.6}
