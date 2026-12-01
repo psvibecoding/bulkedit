@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.js",
     "dev": "node server.js",
-    "start": "NODE_ENV=production node server.js"
+    "start": "NODE_ENV=production node server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "cors": "^2.8.5",

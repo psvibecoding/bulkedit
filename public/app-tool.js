@@ -2797,16 +2797,33 @@ function maybeStartTour(){
   setTimeout(check, 800);
 }
 
+const BILLING_PLANS=[['basic','m-billing-basic','Basic'],['starter','m-billing-starter','Growth'],['pro','m-billing-pro','Pro']];
+let billingBusy=false;
+
+// The plan the store is subscribed to on Shopify right now. Old server-side
+// trials report 'pro' without a subscription, so they can still pick Pro.
+function currentPaidPlan(){
+  return ['basic','starter','pro'].includes(S.plan)&&!S.trialInfo?.inTrial ? S.plan : null;
+}
+
+// Labels and enabled state of the three plan buttons: the current plan can't be
+// picked again, and nothing can be clicked while a request is on its way.
+function renderBillingButtons(){
+  const suffix = S.plan==='pending' ? ' — Start free trial →' : ' →';
+  const current=currentPaidPlan();
+  for(const [plan,id,label] of BILLING_PLANS){
+    const b=$(id); if(!b) continue;
+    b.textContent = plan===current ? 'Current plan' : label+suffix;
+    b.disabled = plan===current || billingBusy;
+  }
+}
+
 function showUpgradeModal(reason, title){
   const isPending = S.plan === 'pending';
   $('m-upgrade-title').textContent = title || (isPending ? 'Start your free trial' : 'Upgrade your plan');
   $('m-upgrade-sub').textContent = reason || 'Upgrade your plan to unlock this feature.';
   const errMsg=$('billing-error-msg'); if(errMsg){ errMsg.style.display='none'; errMsg.textContent=''; }
-  // Update button labels based on context
-  const suffix = isPending ? ' — Start free trial →' : ' →';
-  const bBasic=$('m-billing-basic'); if(bBasic) bBasic.textContent='Basic'+suffix;
-  const bStarter=$('m-billing-starter'); if(bStarter) bStarter.textContent='Growth'+suffix;
-  const bPro=$('m-billing-pro'); if(bPro) bPro.textContent='Pro'+suffix;
+  renderBillingButtons();
   const footer=$('m-billing-footer');
   if(footer) footer.textContent = isPending
     ? 'No charge today · 7-day free trial · Cancel anytime'
@@ -2815,19 +2832,35 @@ function showUpgradeModal(reason, title){
 }
 
 async function startBilling(plan){
+  if(billingBusy||plan===currentPaidPlan()) return;
+  billingBusy=true; renderBillingButtons();
   const errMsg=$('billing-error-msg');
   if(errMsg){ errMsg.style.display='none'; errMsg.textContent=''; }
   try{
     const r=await api('/billing/subscribe',{plan});
+    if(r.alreadyActive){
+      billingBusy=false;
+      closeModal('m-upgrade');
+      const name=(BILLING_PLANS.find(p=>p[0]===plan)||[])[2]||plan;
+      toast(`You're already on the ${name} plan.`);
+      await loadSchedules();
+      return;
+    }
     if(!r.ok||!r.confirmationUrl) throw new Error(r.error||'No confirmation URL');
-    // Use top-level frame so Shopify billing page works outside the admin iframe
+    // Use top-level frame so Shopify billing page works outside the admin iframe.
+    // Buttons stay disabled: the page is leaving for Shopify's approval screen.
     window.top.location.href=r.confirmationUrl;
   }catch(e){
+    billingBusy=false; renderBillingButtons();
     const msg=e.message||'Billing error. Try again.';
     if(errMsg){ errMsg.textContent=msg; errMsg.style.display='block'; }
     toast(msg,'warn');
   }
 }
+
+// Coming back with the browser's Back button from Shopify's approval screen can
+// restore this page as it was, buttons still disabled: unlock them.
+window.addEventListener('pageshow', e=>{ if(e.persisted){ billingBusy=false; renderBillingButtons(); } });
 
 // Expose billing functions globally so inline onclick attrs can reach them
 window.showUpgradeModal = showUpgradeModal;

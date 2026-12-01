@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import pg from 'pg';
+import { planChange } from './billing.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -1392,13 +1393,28 @@ app.post('/billing/subscribe', apiLimiter, async (req, res) => {
     if (!dbPool) throw new Error('Database not configured');
 
     const cfg = PLAN_PRICES[plan];
+
+    // Decide from Shopify's live subscriptions: never create the plan the store
+    // already has, and keep the trial days left when the merchant changes plan.
+    const live = await gql({ shop, token }, `
+      query { currentAppInstallation { activeSubscriptions { id name trialDays createdAt } } }
+    `);
+    const change = planChange({
+      activeSubs: live?.currentAppInstallation?.activeSubscriptions,
+      storePlan: await getStorePlan(shop),
+      planName: cfg.name,
+    });
+    if (change.alreadyActive) {
+      await dbPool.query(
+        `UPDATE store_plans SET plan=$1, shopify_charge_id=$2, trial_ends_at=NULL, updated_at=NOW() WHERE shop=$3`,
+        [plan, change.subscriptionId, shop]
+      );
+      return res.json({ ok: true, alreadyActive: true, plan });
+    }
+    const { trialDays } = change;
+
     const state = crypto.randomBytes(16).toString('hex');
     const returnUrl = `${APP_URL}/billing/callback?state=${state}`;
-
-    // Give 7-day trial only to new subscribers (pending plan, no prior charge)
-    const currentPlan = await getStorePlan(shop);
-    const trialDays = currentPlan === 'pending' ? 7 : 0;
-
     const encTok = encryptToken(token);
     await dbPool.query(
       `INSERT INTO billing_sessions (state, shop, plan, enc_token, expires_at)
@@ -1469,14 +1485,17 @@ app.get('/billing/callback', async (req, res) => {
     if (!token) return res.redirect('/app?billing_error=token_error');
 
     const d = await gql({ shop, token }, `
-      query { currentAppInstallation { activeSubscriptions { id status } } }
+      query { currentAppInstallation { activeSubscriptions { id name } } }
     `);
-    const activeSubs = d.currentAppInstallation?.activeSubscriptions || [];
-    if (!activeSubs.length) return res.redirect('/app?billing_error=not_active');
+    // Only the plan this session asked for counts: if the merchant declined it,
+    // the subscription still live is the old one and the DB must not change.
+    const activeSub = (d.currentAppInstallation?.activeSubscriptions || [])
+      .find(s => s.name === PLAN_PRICES[plan]?.name);
+    if (!activeSub) return res.redirect('/app?billing_error=not_active');
 
     await dbPool.query(
       `UPDATE store_plans SET plan=$1, shopify_charge_id=$2, trial_ends_at=NULL, updated_at=NOW() WHERE shop=$3`,
-      [plan, activeSubs[0].id, shop]
+      [plan, activeSub.id, shop]
     );
     await dbPool.query(`DELETE FROM billing_sessions WHERE state=$1`, [state]);
 
